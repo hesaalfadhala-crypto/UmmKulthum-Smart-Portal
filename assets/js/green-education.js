@@ -1,4 +1,5 @@
 import {client, element, requireUser} from './portal-data.js?v=20261021-unified';
+import {zip} from './visit-excel.js';
 import {achieved, axes, goals} from './green-education-model.js';
 
 const byId = id => document.getElementById(id);
@@ -263,15 +264,82 @@ function decodeFileName(path) {
   return new TextDecoder().decode(Uint8Array.from(atob(encoded), value => value.charCodeAt(0)));
 }
 
+async function localEvidence(row) {
+  const folder = row.owner_id + '/' + row.id;
+  const files = await list(() => {
+    // Storage pagination uses an offset rather than the database range API.
+    return {range: (start, end) => client.storage.from(bucket).list(folder, {
+      offset:start, limit:end - start + 1, sortBy:{column:'name',order:'asc'}
+    })};
+  });
+  return files.filter(file => file.id).map(file => ({
+    bucket, path:folder + '/' + file.name, name:decodeFileName(file.name)
+  }));
+}
+
+async function recordEvidence(row) {
+  if (!row.source_id) return localEvidence(row);
+  const original = check(await client.from('documentations').select('photo_files,attachment_files')
+    .eq('id', row.source_id).eq('status','published').is('deleted_at',null).single());
+  return [
+    ...(original.photo_files || []).map(file => ({...file,bucket:'school-documentation-images'})),
+    ...(original.attachment_files || []).map(file => ({...file,bucket:'school-report-files'}))
+  ];
+}
+
+function archiveName(name) {
+  return name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/[. ]+$/, '') || 'مرفق';
+}
+
+async function downloadEvidence(indicator, records, control) {
+  const entries = Object.create(null);
+  let total = 0;
+  control.disabled = true;
+  byId('notice').textContent = 'جارٍ تجهيز شواهد المؤشر…';
+  try {
+    for (const row of records) {
+      const refs = await recordEvidence(row);
+      const seen = new Set();
+      for (const ref of refs) {
+        if (!ref.path) throw Error('بيانات أحد مرفقات «' + row.title + '» غير مكتملة.');
+        const key = ref.bucket + '/' + ref.path;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const name = archiveName(ref.name || ref.path.split('/').at(-1));
+        const recordNumber = row.source_id ? 'عام-' + row.source_id : row.id;
+        let entry = recordNumber + ' - ' + name;
+        for (let suffix = 2; Object.hasOwn(entries,entry); suffix++) {
+          entry = recordNumber + ' - ' + suffix + ' - ' + name;
+        }
+        const file = await client.storage.from(ref.bucket).download(ref.path);
+        if (file.error || !file.data) throw Error('تعذّر تنزيل «' + name + '» من «' + row.title + '».');
+        total += file.data.size;
+        if (total > 100 * 1024 * 1024) throw Error('حجم الشواهد يتجاوز ١٠٠ ميغابايت. حددي فترة أقصر ونزّلي الشواهد على دفعات.');
+        entries[entry] = new Uint8Array(await file.data.arrayBuffer());
+      }
+    }
+    const count = Object.keys(entries).length;
+    if (!count) throw Error('لا توجد مرفقات للشواهد المطابقة للفلاتر.');
+    const url = URL.createObjectURL(new Blob([zip(entries)], {type:'application/zip'}));
+    const anchor = element('a');
+    anchor.href = url;
+    anchor.download = archiveName(indicator.code + ' - ' + indicator.short_name) + '.zip';
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url),30000);
+    byId('notice').textContent = 'تم تجهيز ' + count + ' مرفقًا للتحميل.';
+  } finally {
+    control.disabled = false;
+    if (byId('notice').textContent === 'جارٍ تجهيز شواهد المؤشر…') byId('notice').textContent = '';
+  }
+}
+
 async function showFiles(id, parent) {
-  const row = activities.find(item => item.id === id);
-  const folder = row.owner_id + '/' + id;
-  const files = check(await client.storage.from(bucket).list(folder, {limit: 100}));
+  const files = await localEvidence(activities.find(item => item.id === id));
   const result = element('ul');
   for (const file of files) {
-    const signed = check(await client.storage.from(bucket).createSignedUrl(folder + '/' + file.name, 300));
+    const signed = check(await client.storage.from(bucket).createSignedUrl(file.path, 300));
     const item = element('li');
-    item.append(linkTo(decodeFileName(file.name), signed.signedUrl));
+    item.append(linkTo(file.name, signed.signedUrl));
     result.append(item);
   }
   parent.querySelector('ul')?.remove();
@@ -486,15 +554,17 @@ function renderMonitor() {
     });
     const block = element('article');
     block.append(element('h3', indicator.code + ' — ' + indicator.short_name), element('p', indicator.plan_text));
-    const statuses = {pending:'بانتظار المزامنة', failed:'تعذّرت المزامنة', synced:'تمت المزامنة'};
     const summary = element('dl');
     for (const [title,value] of [['مستهدف الخطة',indicator.target || 'غير محدد في الخطة'],
       ['القيمة المحققة',achieved(indicator.measurement, visible)], ['عدد التوثيقات',visible.length],
-      ['المزامنة',visible.length ? [...new Set(visible.map(link => statuses[link.sync_state]))].join('، ') : '—']]) {
+      ['الجهة المسؤولة',indicator.responsible]]) {
       summary.append(element('dt',title), element('dd',value));
     }
     block.append(summary);
-    for (const link of visible) block.append(renderRecord(activities.find(item => item.id === link.activity_id), [link]));
+    const matching = visible.map(link => activities.find(item => item.id === link.activity_id));
+    if (matching.length) block.append(button('تنزيل شواهد المؤشر (ZIP)',
+      event => downloadEvidence(indicator, matching, event.currentTarget)));
+    for (const [index, link] of visible.entries()) block.append(renderRecord(matching[index], [link]));
     root.append(block);
   }
   if (!root.children.length) root.append(element('p', 'لا توجد مؤشرات مطابقة.'));
