@@ -12,10 +12,8 @@ export function achieved(measurement, links) {
   if (measurement === 'requirement') {
     return links.some(link => link.verified) ? 'متحقق' : 'لم يُوثّق بعد';
   }
-  let measured = links.filter(link => link.numerator !== null);
-  if (measurement === 'annual_percent') {
-    measured = [...measured].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 1);
-  }
+  const measured = links.filter(link => link.numerator !== null &&
+    (measurement !== 'annual_percent' || link.annual_summary));
   if (!measured.length) return links.length ? 'القيمة غير مدخلة' : 'لم يُوثّق بعد';
   const numerator = measured.reduce((sum, link) => sum + link.numerator, 0);
   if (measurement === 'percent' || measurement === 'annual_percent') {

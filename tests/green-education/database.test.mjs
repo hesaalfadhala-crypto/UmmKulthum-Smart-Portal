@@ -60,3 +60,47 @@ test('green records publish immediately, share within scope, and keep one link f
     await db.close();
   }
 });
+
+test('only one annual report contributes, with roster codes deduplicated on save', async () => {
+  const db = await database();
+  try {
+    await db.exec(`
+      create or replace function storage.foldername(path text) returns text[] language sql immutable
+      as $$select parts[1:cardinality(parts)-1] from (select string_to_array(path,'/') parts) s$$;
+    `);
+    for (const file of ['20261208210000_green_education.sql','20261210100000_green_annual_summary.sql']) {
+      await db.exec(await fs.readFile('supabase/migrations/' + file, 'utf8'));
+    }
+    await db.exec(`insert into green_indicators(code,axis,plan_text,short_name,measurement,responsible,plan_locations,evidence_example)
+      values ('ANNUAL',1,'Participation','Participation','annual_percent','Test',array['test'],'Annual report');`);
+    await db.query('insert into green_private.coordinators values($1)', [id(7)]);
+    await as(db, 7);
+    const first = id(120);
+    const second = id(121);
+    for (const record of [first, second]) {
+      await db.query("insert into storage.objects(name,bucket_id) values($1,'green-education')", [id(7) + '/' + record + '/report.pdf']);
+    }
+    const payload = {kind:'pdf', title:'حصر سنوي.pdf'};
+    const witness = {code:'ANNUAL'};
+    await rpc(db,'green_save',{first,payload,selections:[witness]});
+    const annual = {...witness, annual_participants:['F-١','f-1','F-۲','f-2','T-3'], denominator:12};
+    await rpc(db,'green_save',{first,payload:{},selections:[annual]});
+    await assert.rejects(rpc(db,'green_save',{second,payload,selections:[annual]}), /يوجد حصر سنوي/);
+    await rpc(db,'green_save',{second,payload,selections:[witness]});
+    const {rows} = await db.query('select numerator,denominator,annual_summary from green_links order by activity_id');
+    assert.deepEqual(rows,[
+      {numerator:3,denominator:12,annual_summary:true},
+      {numerator:null,denominator:null,annual_summary:false}
+    ]);
+    assert.match(achieved('annual_percent',rows), /٢٥/);
+    await assert.rejects(rpc(db,'green_save',{first,payload:{},selections:[{...witness,numerator:4,denominator:12}]}), /رموز/);
+    await as(db, 1);
+    await rpc(db,'green_save',{first,payload:{},selections:[{...annual,annual_participants:['A','a']}]});
+    assert.equal((await db.query('select numerator from green_links where activity_id=$1',[first])).rows[0].numerator, 1);
+    await admin(db);
+    const history = await db.query('select previous_values from green_private.link_history');
+    assert.ok(!JSON.stringify(history.rows).includes('annual_participants'));
+  } finally {
+    await db.close();
+  }
+});

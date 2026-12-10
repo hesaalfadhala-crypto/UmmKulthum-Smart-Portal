@@ -67,6 +67,47 @@ function numeric(text, value, min = 0) {
   return label(text, input);
 }
 
+// Internal roster codes are used only to count distinct participants in one annual summary.
+function annualFields(container, indicator, existing, mode) {
+  const readers = {};
+  if (!account.annual_manager || mode === 'activity') {
+    container.append(element('p', 'يمكن حفظ الشاهد الآن. يُستكمل الحصر السنوي من تقرير PDF أو توثيق سابق لدى المنسقة أو الإدارة المخوّلة.'));
+    return readers;
+  }
+  const enter = element('input');
+  enter.type = 'checkbox';
+  const details = element('div');
+  details.hidden = true;
+  const codes = element('textarea');
+  codes.rows = 5;
+  codes.spellcheck = false;
+  const denominator = numeric(indicator.denominator_label || 'إجمالي الفئة', existing?.denominator, 1);
+  const total = denominator.querySelector('input');
+  const calculated = element('output');
+  const identifiers = () => codes.value.split(/\r?\n/).map(code => code.trim()).filter(Boolean);
+  const normalized = code => code.toLowerCase().replace(/[٠-٩۰-۹]/g,ch => '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹'.indexOf(ch) % 10);
+  function showTotal() {
+    const count = new Set(identifiers().map(normalized)).size;
+    const display = new Intl.NumberFormat('ar-BH-u-nu-arab');
+    const result = total.valueAsNumber >= count ? ' — ' + achieved('percent',[{numerator:count,denominator:total.valueAsNumber}]) : '';
+    calculated.textContent = (indicator.value_label || 'عدد المشاركات') + ' بعد إزالة التكرار · ' + display.format(count) + result;
+  }
+  enter.onchange = () => {
+    details.hidden = !enter.checked;
+    total.required = enter.checked;
+    total.disabled = !enter.checked;
+    showTotal();
+  };
+  total.disabled = true;
+  details.oninput = showTotal;
+  details.append(element('p', 'استخدمي الرمز الداخلي نفسه للشخص في كل مشاركة. ضعي رمزًا واحدًا في كل سطر. تحفظ البوابة العدد بعد إزالة التكرار.'),
+    label('رموز المشاركات في الحصر السنوي',codes),denominator,calculated);
+  container.append(label(existing?.annual_summary ? 'استبدال بيانات الحصر السنوي ' : 'إدخال حصر سنوي موحّد ',enter),details);
+  readers.annual_participants = () => enter.checked ? identifiers() : undefined;
+  readers.denominator = () => enter.checked ? total.valueAsNumber : undefined;
+  return readers;
+}
+
 function makeMeasurement(container, indicator, existing, mode) {
   container.replaceChildren();
   if (!indicator) return () => ({});
@@ -75,8 +116,11 @@ function makeMeasurement(container, indicator, existing, mode) {
     ['numerator', indicator.value_label || 'القيمة', 0],
     ['denominator', indicator.denominator_label || 'الإجمالي', 1]
   ];
-  const percent = ['percent', 'annual_percent'].includes(indicator.measurement);
-  if (indicator.measurement === 'requirement') {
+  const percent = indicator.measurement === 'percent';
+  container.oninput = null;
+  if (indicator.measurement === 'annual_percent') {
+    Object.assign(readers, annualFields(container, indicator, existing, mode));
+  } else if (indicator.measurement === 'requirement') {
     const checkbox = element('input');
     checkbox.type = 'checkbox';
     checkbox.checked = existing?.verified ?? false;
@@ -85,9 +129,6 @@ function makeMeasurement(container, indicator, existing, mode) {
   } else if (indicator.measurement !== 'activity' || mode !== 'activity') {
     const measuredFields = percent ? fields : fields.slice(0, 1);
     if (indicator.measurement === 'activity') measuredFields[0][1] = 'عدد الأنشطة الإضافية';
-    if (indicator.measurement === 'annual_percent') {
-      container.append(element('p', 'استخدمي الحصر السنوي، واحسبي كل مشاركة مرة واحدة في الحصر.'));
-    }
     for (const [key, name, min] of measuredFields) {
       const field = numeric(name, existing?.[key], min);
       const input = field.querySelector('input');
@@ -440,8 +481,10 @@ function renderRecord(record, shownLinks) {
     const detail = element('fieldset');
     detail.append(element('legend', indicator.short_name), element('p', achieved(indicator.measurement, [link])));
     if (link.updated_by_name) detail.append(element('p', 'آخر تعديل · ' + link.updated_by_name + ' · ' + new Date(link.updated_at).toLocaleString('ar-BH')));
-    if (record.owner_id === account.id || account.coordinator) {
+    if (record.owner_id === account.id || account.coordinator || (link.annual_summary && account.annual_manager)) {
       detail.append(button('تعديل قيمة المؤشر', () => editLink(detail, record, indicator, link, false)));
+    }
+    if (record.owner_id === account.id || account.coordinator) {
       detail.append(button('تصحيح المؤشر', () => editLink(detail, record, indicator, link, true)));
       detail.append(button('إزالة الربط', async () => {
         if (!confirm('إزالة ربط التوثيق بهذا المؤشر؟')) return;
