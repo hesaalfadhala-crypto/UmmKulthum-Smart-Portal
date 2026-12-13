@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>التعليم الأخضر | بوابة أم كلثوم الذكية</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f1f6f2;color:#18372d;font:1rem/1.7 system-ui,sans-serif}
+header{background:#154636;color:#fff;padding:1.25rem max(1rem,calc((100% - 68rem)/2))}
+header a{color:inherit}
+main{max-width:70rem;margin:auto;padding:1rem}
+nav,.row{display:flex;flex-wrap:wrap;gap:.75rem}
+section,article,fieldset{background:#fff;border:1px solid #ceded4;border-radius:.75rem;padding:1rem;margin:1rem 0}
+fieldset{min-width:0}
+legend{font-weight:700}
+label{display:block;margin:.6rem 0}
+input:not([type=checkbox]),select,textarea{display:block;width:100%;padding:.45rem;border:1px solid #849d90;border-radius:.35rem;background:#fff;color:inherit;font:inherit}
+.row>label{flex:1 1 12rem}
+button{cursor:pointer;border:1px solid #28614d;border-radius:.4rem;padding:.4rem .8rem;background:#fff;color:#154636;font:inherit}
+button[aria-current=true],button[type=submit]{background:#154636;color:#fff}
+[role=alert]{color:#872c24}
+[hidden]{display:none!important}
+dt{font-weight:700} dd{margin:0 0 .65rem}
+</style>
+</head>
+<body>
+<header><a href="index.html">البوابة الرئيسية</a><h1>التعليم الأخضر</h1></header>
+<main>
+<nav aria-label="صفحات التعليم الأخضر">
+<button type="button" data-view="entry" aria-current="true">إضافة توثيق</button>
+<button type="button" data-view="mine">توثيقاتي</button>
+<button type="button" data-view="monitor" hidden>متابعة المؤشرات</button>
+</nav>
+<p id="notice" role="status"></p>
+<p id="error" role="alert"></p>
+<section id="entry">
+<p id="identity"></p>
+<form id="entry-form">
+<div id="selections"></div>
+<button id="add-indicator" type="button">ربط بمؤشر آخر</button>
+<label>طريقة التوثيق
+<select id="mode">
+<option value="activity">توثيق نشاط جديد</option>
+<option value="pdf">رفع تقرير PDF جاهز</option>
+<option value="previous">إرفاق توثيق سابق</option>
+</select>
+</label>
+<div id="new-fields">
+<label>عنوان النشاط <input id="title" maxlength="300"></label>
+<label>تاريخ التنفيذ <input type="date" id="event-date"></label>
+<label>وصف مختصر <textarea id="description" rows="3"></textarea></label>
+<label id="audience-field" hidden>الصف أو الفئة المستهدفة <input id="audience"></label>
+</div>
+<label id="participants-field">المعلمات المشاركات <select id="participants" multiple size="5"></select></label>
+<label id="files-field">الشواهد <input type="file" id="files" accept="image/jpeg,image/png,image/webp,application/pdf" multiple></label>
+<div id="previous-fields" hidden>
+<div class="row">
+<label>بحث بعنوان النشاط <input id="source-search" type="search"></label>
+<label>من تاريخ <input id="source-start" type="date"></label>
+<label>إلى تاريخ <input id="source-end" type="date"></label>
+<label>مصدر التوثيق <select id="source-kind"><option value="">الكل</option><option value="general">التوثيق العام</option><option value="green">التعليم الأخضر</option></select></label>
+</div>
+<label>التوثيق السابق <select id="source"></select></label>
+<div id="preview"></div>
+</div>
+<div id="duplicate"></div>
+<button type="submit" id="save">حفظ التوثيق</button>
+</form>
+</section>
+<section id="mine" hidden><div id="mine-list"></div></section>
+<section id="monitor" hidden>
+<div class="row" id="filters"></div>
+<div id="indicator-list"></div>
+</section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3"></script>
+<script type="module" src="assets/js/green-education.js"></script>
+</body>
+</html>
