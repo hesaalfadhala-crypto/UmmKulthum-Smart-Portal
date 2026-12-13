@@ -26,3 +26,17 @@ test('restricted scope and printable results',async()=>{
  assert.ok(!target.querySelector('.period').textContent.includes('حصه'));
  assert.equal(target.querySelectorAll('table').length,4);
 });
+test('category covers and comparison page repeat the signed names',async()=>{
+ for(const [value,name] of [['basic','المواد الأساسية'],['other','المواد غير الأساسية']]){
+  global.document=new JSDOM(readFileSync('visit-analysis.html','utf8')).window.document;
+  document.querySelector('#category').value=value;
+  const target=document.querySelector('#results');
+  await showGroups({all:true,grants:[]},{academic_year:'2026-2027'},async()=>data,target);
+  assert.equal(target.firstElementChild.querySelector('strong').textContent,'في '+name);
+  for(const section of ['.visitCover','.groupExtra']){
+   const pair=target.querySelector(section+' .signatures');
+   assert.match(pair.firstElementChild.textContent,/حصه سند الفضاله/);
+   assert.match(pair.lastElementChild.textContent,/هيا محمد النعيمي/);
+  }
+ }
+});

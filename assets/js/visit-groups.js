@@ -76,5 +76,19 @@ export async function showGroups(ctx,f,capture,target){
  target.querySelector('#groupSupervisor').textContent=document.querySelector('#supervisor').value.trim()||'أ. حصه سند الفضاله';
  target.querySelector('.period').textContent=[f.academic_year,f.semester?'الفصل '+f.semester:'الفصلان',f.from?'من '+f.from:'',f.to?'إلى '+f.to:'',f.visit_type,latest?'آخر زيارة لكل معلمة ضمن النطاق المختار':'جميع الزيارات'].filter(Boolean).join(' · ');
  target.querySelector('.permissions').textContent=ctx.all?'':'النتائج محدودة بصلاحيات الحساب في '+deps.join('، ')+' وقد لا تشمل جميع المعايير.';
+ const signatures=target.querySelector('.signatures');
+ function copySignatures(){
+  const copy=signatures.cloneNode(true);
+  copy.querySelector('span').removeAttribute('id');
+  return copy;
+ }
+ target.querySelector('.groupExtra').append(copySignatures());
+ const cover=document.createElement('section');
+ cover.className='visitCover';
+ cover.innerHTML='<div><img src="school-logo.png" alt="شعار المدرسة"><div>'+SCHOOL+'</div></div>'+
+ '<div class="coverTitle">نتائج تحليل الزيارات الصفية<br><strong>في '+(groups.length===2?'المواد الأساسية وغير الأساسية':heading)+'</strong><div class="coverYear"></div></div>';
+ cover.querySelector('.coverYear').textContent=[f.academic_year?'العام الدراسي '+String.fromCharCode(8294)+f.academic_year+String.fromCharCode(8297):'',f.semester?('الفصل الدراسي '+(String(f.semester)==='1'?'الأول':'الثاني')):''].filter(Boolean).join(' · ');
+ cover.append(copySignatures());
+ target.prepend(cover);
  return overall.visitCount;
 }
