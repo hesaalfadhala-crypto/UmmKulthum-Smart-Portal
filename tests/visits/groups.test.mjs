@@ -21,5 +21,8 @@ test('restricted scope and printable results',async()=>{
  },target);
  assert.equal(n,1);
  assert.match(target.textContent,/المواد غير الأساسية/);
- assert.equal(target.querySelectorAll('table').length,3);
+ assert.equal(target.querySelector('.report-table tbody').rows.length,23);
+ assert.equal(target.querySelector('.groupReport .signatures #groupSupervisor').textContent,'أ. حصه سند الفضاله');
+ assert.ok(!target.querySelector('.period').textContent.includes('حصه'));
+ assert.equal(target.querySelectorAll('table').length,4);
 });
