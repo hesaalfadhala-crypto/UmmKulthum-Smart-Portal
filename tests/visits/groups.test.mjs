@@ -40,3 +40,24 @@ test('category covers and comparison page repeat the signed names',async()=>{
   }
  }
 });
+test('tracking orders visits, compares paired ratings and respects missing judgments',async()=>{
+ global.document=new JSDOM(readFileSync('visit-analysis.html','utf8')).window.document;
+ const target=document.querySelector('#results');
+ const visits=[3,1,2,4,5,6].map(i=>({id:i,teacher_id:i<=3?1:i===4?2:3,visit_date:'2026-10-0'+i,status:'final',subject:i===2?'رياضيات':'علوم'}));
+ const details=[1,2,3,4,5].map(i=>({visit_id:i,final_judgment:i===1?2:3}));
+ const ratings=[[1,1,2],[3,1,3],[1,2,2],[3,2,2],[1,3,4]].map(([visit_id,criterion_id,level])=>({visit_id,criterion_id,level}));
+ document.querySelector('#trackScope').value='1';
+ const ctx={all:true,grants:[],teachers:[{id:1,full_name:'<test>'}]};
+ const n=await showGroups(ctx,{scope:'tracking'},async f=>{
+ assert.equal(f.scope,'school');return {visits,details,ratings};
+ },target);
+ assert.equal(n,5);
+ const table=target.querySelector('.tracking table');
+ assert.equal(table.tBodies[0].rows.length,3);
+ assert.match(table.textContent,/تحسّن/);
+ assert.match(table.textContent,/زيارة واحدة/);
+ assert.match(table.textContent,/حكم غير متاح/);
+ assert.match(table.textContent,/50.0٪/);
+ assert.equal(table.querySelector('test'),null);
+ assert.equal(target.querySelectorAll('.criteriaGrid th').length,20);
+});

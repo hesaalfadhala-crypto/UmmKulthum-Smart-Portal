@@ -10,13 +10,13 @@ function subjectIndex(name){
 }
 export function grouped(snapshot,choice,latest){
  const byTeacher=new Map((snapshot.teachers||[]).map(t=>[t.id,t.department]));
- const chosen=i=>i>=0&&(choice==='both'||(i<4)===(choice==='basic'));
+ const chosen=i=>i>=0&&(/^\d$/.test(choice)?i===Number(choice):choice==='both'||(i<4)===(choice==='basic'));
  let rows=snapshot.visits.filter(v=>v.status==='final').map(v=>({...v,
   index:subjectIndex(v.subject?.trim()||byTeacher.get(v.teacher_id))
  })).filter(v=>chosen(v.index));
  const total=rows.length;
  if(latest){
-  rows.sort((a,b)=>a.visit_date.localeCompare(b.visit_date)||Number(a.visit_number||0)-Number(b.visit_number||0)||String(a.created_at).localeCompare(String(b.created_at))||a.id.localeCompare(b.id));
+  rows.sort((a,b)=>a.visit_date.localeCompare(b.visit_date)||Number(a.visit_number||0)-Number(b.visit_number||0)||String(a.created_at).localeCompare(String(b.created_at))||String(a.id).localeCompare(String(b.id)));
   rows=[...new Map(rows.map(v=>[v.teacher_id,v])).values()];
  }
  const summary=visits=>analyze({...snapshot,visits});
@@ -56,7 +56,9 @@ function detail(a){
  '<p><b>أولويات التطوير</b> · أعلى نسب الوفاء الجزئي بالتوقعات</p><p>'+list(ranked.map(c=>({...c,score:c.counts[0]/c.n})).filter(c=>c.score>0).sort((a,b)=>b.score-a.score).slice(0,3))+'</p>';
 }
 export async function showGroups(ctx,f,capture,target){
- const choice=document.querySelector('#category').value,latest=document.querySelector('#basis').value==='latest';
+ const tracking=f.scope==='tracking';
+ const track=document.querySelector('#trackScope');
+ const choice=tracking?track.value:document.querySelector('#category').value,latest=!tracking&&document.querySelector('#basis').value==='latest';
  const deps=[...new Set(ctx.grants.map(g=>g.department).filter(d=>subjectIndex(d)>=0))];
  const snapshots=ctx.all?[await capture({...f,scope:'school'})]:await Promise.all(deps.map(department=>capture({...f,scope:'department',department})));
  const data=Object.fromEntries(['visits','teachers','ratings','details'].map(k=>[k,snapshots.flatMap(s=>s[k]||[])]));
@@ -89,6 +91,77 @@ export async function showGroups(ctx,f,capture,target){
  '<div class="coverTitle">نتائج تحليل الزيارات الصفية<br><strong>في '+(groups.length===2?'المواد الأساسية وغير الأساسية':heading)+'</strong><div class="coverYear"></div></div>';
  cover.querySelector('.coverYear').textContent=[f.academic_year?'العام الدراسي '+String.fromCharCode(8294)+f.academic_year+String.fromCharCode(8297):'',f.semester?('الفصل الدراسي '+(String(f.semester)==='1'?'الأول':'الثاني')):''].filter(Boolean).join(' · ');
  cover.append(copySignatures());
+ if(tracking){
+  cover.querySelector('.coverTitle').firstChild.textContent='تتبّع أداء المعلمات في الزيارات الصفية';
+  cover.querySelector('strong').textContent=track.selectedOptions[0].textContent;
+  const period=target.querySelector('.period'),permissions=target.querySelector('.permissions');
+  const pages=trackingPages(overall,ctx.teachers,copySignatures);
+  pages[0].querySelector('h3').after(period,permissions);
+  target.replaceChildren(...pages);
+ }
  target.prepend(cover);
  return overall.visitCount;
+}
+
+const trendNames={up:'تحسّن',down:'تراجع',same:'ثبات',single:'زيارة واحدة',missing:'حكم غير متاح'};
+export function teacherProgress(a,teachers){
+ const names=new Map(teachers.map(t=>[t.id,t.full_name]));
+ const judgments=new Map(a.details.filter(d=>JUDGMENTS[d.final_judgment-1]).map(d=>[d.visit_id,d.final_judgment]));
+ const ratings=new Map(a.ratings.filter(r=>LEVELS[r.level-1]).map(r=>[r.visit_id+':'+r.criterion_id,r.level]));
+ const byTeacher=new Map();
+ for(const visit of a.visits){
+  if(!byTeacher.has(visit.teacher_id))byTeacher.set(visit.teacher_id,[]);
+  byTeacher.get(visit.teacher_id).push({...visit,grade:judgments.get(visit.id)});
+ }
+ return Array.from(byTeacher,([id,visits])=>{
+  visits.sort((a,b)=>a.visit_date.localeCompare(b.visit_date)||Number(a.visit_number||0)-Number(b.visit_number||0)||String(a.created_at).localeCompare(String(b.created_at))||String(a.id).localeCompare(String(b.id)));
+  const first=visits[0],last=visits.at(-1);
+  const status=visits.length===1?'single':!first.grade||!last.grade?'missing':last.grade>first.grade?'up':last.grade<first.grade?'down':'same';
+  const changes=a.criteria.map(c=>{
+   const start=ratings.get(first.id+':'+c.id),end=ratings.get(last.id+':'+c.id);
+   return visits.length>1&&start&&end?end-start:null;
+  });
+  const comparable=changes.filter(x=>x!==null);
+  return {name:names.get(id)||'اسم غير متاح',visits,status,changes,
+   support:status==='down'||last.grade<=2,
+   improved:pct(comparable.filter(x=>x>0).length,comparable.length)};
+ }).sort((a,b)=>a.name.localeCompare(b.name,'ar'));
+}
+function trackingPages(a,teachers,signature){
+ const rows=teacherProgress(a,teachers);
+ const escape=value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+ const page=(title,content)=>{
+  const section=document.createElement('section');
+  section.className='tracking';
+  section.innerHTML='<h3>'+title+'</h3>'+content;
+  section.append(signature());
+  return section;
+ };
+ const pages=[];
+ const stats=Object.keys(trendNames).map(k=>trendNames[k]+' '+rows.filter(r=>r.status===k).length).join(' · ');
+ const count=Math.max(2,...rows.map(r=>r.visits.length));
+ const columns=Math.min(count,4);
+ const visitCell=v=>v?(JUDGMENTS[v.grade-1]||'—')+'<small>'+escape(v.visit_date)+'</small>'+subjects[v.index]:'—';
+ for(let i=0;i<Math.max(1,rows.length);i+=8){
+  const batch=rows.slice(i,i+8);
+  const body=batch.map(r=>{
+   const visits=Array.from({length:columns},(_,j)=>r.visits.filter((v,k)=>Math.min(k,columns-1)===j).map(visitCell).join('<hr>')||'—');
+   const graph='<div class="trend">'+r.visits.map(v=>'<i style="height:'+((v.grade||0)*25)+'%"></i>').join('')+'</div>';
+   return [escape(r.name),...visits,graph+'<b class="'+r.status+'">'+trendNames[r.status]+'</b>',r.improved,r.support?'متابعة مقترحة':r.status==='single'?'زيارة ثانية':'—'];
+  });
+  pages.push(page('تتبّع أداء المعلمات · '+rows.length+' معلمة · '+a.visitCount+' زيارة',
+   '<p>'+stats+' · متابعة مقترحة '+rows.filter(r=>r.support).length+'</p>'+
+   table(['المعلمة',...Array.from({length:columns},(_,j)=>'زيارة '+(j+1)+(j===3&&count>4?' وما بعدها':'')),'التغيّر','نسبة المعايير المتحسّنة','المتابعة'],body)+
+   '<p>تُعرض الزيارات المعتمدة من الأقدم يمينًا إلى الأحدث يسارًا. يبيّن ارتفاع العمود الحكم من غير ملائم إلى ممتاز. يقارن التغيّر حكم أول زيارة بآخر زيارة ضمن الاختيار.</p>'+
+   '<p>تُقترح المتابعة عند تراجع الحكم أو إذا كان آخر حكم مرضيًا أو غير ملائم. تشير الشرطة إلى غياب القيمة أو عدم كفاية البيانات للمقارنة.</p>'));
+ }
+ const multi=rows.filter(r=>r.visits.length>1);
+ for(let i=0;i<multi.length;i+=14){
+  const batch=multi.slice(i,i+14);
+  const grid=table(['المعلمة',...a.criteria.map(c=>c.id),'تحسّن'],batch.map(r=>[escape(r.name),...r.changes.map(x=>x===null?'—':x===0?'0':'<b dir="ltr" class="'+(x>0?'up':'down')+'">'+(x>0?'+':'')+x+'</b>'),r.improved]));
+  pages.push(page('تغيّر مستويات الأداء في المعايير الـ١٨',
+   '<p>الفرق بين مستوى آخر زيارة وأول زيارة لكل معيار. الموجب تحسّن والسالب تراجع والصفر ثبات. نسبة التحسّن هي عدد المعايير التي ارتفع مستواها مقسومًا على عدد المعايير المقيّمة في الزيارتين.</p>'+
+   '<div class="criteriaGrid">'+grid+'</div><h4>دليل المعايير</h4><div class="key">'+a.criteria.map(c=>'<span>'+c.id+' · '+escape(c.text)+'</span>').join('')+'</div>'));
+ }
+ return pages;
 }
