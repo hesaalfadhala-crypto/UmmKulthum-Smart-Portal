@@ -214,7 +214,7 @@ function persist(snapshot) {
 }
 function draft() { return { requestId, data: collect(), files, attachments, attachmentOrder, pending, verifyOriginalOnSave, retainedPhotos, retainedAttachments, version:originalReport?.edit_version }; }
 async function autosave() {
-    if (!ready || saving || pending) return;
+    if (!ready || saving || pending || document.getElementById('type').value === 'اجتماع') return;
     try {
         await persist(draft());
         message(editId?'مسودة التعديلات محفوظة على هذا الجهاز. اضغطي «حفظ التعديلات» لتحديث التقرير الأصلي.':'المسودة محفوظة على هذا الجهاز. اضغطي «حفظ في الأرشيف» لإتمام التوثيق.');
@@ -242,7 +242,13 @@ images.addEventListener('change', () => {
 });
 saveButton.addEventListener('click', async () => {
     if (!ready || saving) return;
-    const details=collect();try{validateSession(details);validatePostDialogue(details);validateHappiness(details);validateValuesForm(details);validateExchange(details);validateOtherChoices(details);validateNewDetails(details);}catch(e){message(e.message,true);return;}if(details.type==='ورشة تدريبية'&&details.trainingBeneficiaries!==''&&(!Number.isInteger(Number(details.trainingBeneficiaries))||Number(details.trainingBeneficiaries)<0||Number(details.trainingBeneficiaries)>10000)){message('عدد المستفيدات غير صالح.',true);return;}
+    const details = collect();
+    if (!editId && (pending?.data.type ?? details.type) === 'اجتماع') {
+        if (pending) await resumePendingDraft();
+        else showMeetingDraftHelp();
+        return;
+    }
+    try{validateSession(details);validatePostDialogue(details);validateHappiness(details);validateValuesForm(details);validateExchange(details);validateOtherChoices(details);validateNewDetails(details);}catch(e){message(e.message,true);return;}if(details.type==='ورشة تدريبية'&&details.trainingBeneficiaries!==''&&(!Number.isInteger(Number(details.trainingBeneficiaries))||Number(details.trainingBeneficiaries)<0||Number(details.trainingBeneficiaries)>10000)){message('عدد المستفيدات غير صالح.',true);return;}
     if (!collect().activity) {
         message('اكتبي اسم الفعالية أو النشاط.', true);
         document.getElementById('activity').focus();
@@ -269,6 +275,15 @@ saveButton.addEventListener('click', async () => {
 function recoveredReportLinks(id){
  for(const [label,url]of [['عرض التقرير الأصلي','report.html?id='],['تعديل التقرير الأصلي','documentation.html?edit=']]){const a=element('a',label);a.href=url+encodeURIComponent(id);a.style.marginInlineStart='12px';status.append(a);}
 }
+function showMeetingDraftHelp() {
+    message('إذا كانت المسودة لورشة، غيّري «نوع الفعالية» إلى «ورشة تدريبية» ثم احفظيها. إذا كانت لاجتماع، استخدمي نموذج محاضر الاجتماعات. بيانات المسودة ومرفقاتها محفوظة.', true);
+    const link = element('a', 'فتح نموذج محضر اجتماع');
+    link.href = 'meeting.html';
+    link.target = '_blank';
+    link.rel = 'noopener';
+    status.append(' ', link);
+    document.getElementById('type').focus();
+}
 async function resumePendingDraft(){
  if(!pending||saving||!ready)return;
  saving=true;freeze();message('جار التحقق من محاولة الحفظ السابقة…');
@@ -283,7 +298,9 @@ async function resumePendingDraft(){
    location.assign('documentation.html?edit='+encodeURIComponent(result.row.id));return;
   }
   requestId=result.requestId||requestId;verifyOriginalOnSave=!!result.verifyOriginalOnSave;pending=null;
-  freeze();await persist(draft());message('تم استرجاع المسودة للتعديل. يمكنكِ تغيير البيانات وإضافة الصور، ثم الحفظ.');
+  freeze();await persist(draft());
+  if (!editId && document.getElementById('type').value === 'اجتماع') showMeetingDraftHelp();
+  else message('تم استرجاع المسودة للتعديل. يمكنكِ تغيير البيانات وإضافة الصور، ثم الحفظ.');
  }catch(e){message(e.message,true);if(e.recoveredReportId)recoveredReportLinks(e.recoveredReportId);}
  finally{saving=false;freeze();}
 }
@@ -358,6 +375,7 @@ try {
     previewPhotos(); ready = true; freeze();
     await renderParkedDrafts();
     if(pending)await resumePendingDraft();
+    else if(!editId && document.getElementById('type').value === 'اجتماع') showMeetingDraftHelp();
 } catch (e) {
     if(e.redirect){}else{message(e.message, true);
     const login = element('a', 'تسجيل الدخول');
