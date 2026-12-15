@@ -5,7 +5,7 @@ import {achieved, axes, goals} from './green-education-model.js';
 const byId = id => document.getElementById(id);
 const bucket = 'green-education';
 const form = byId('entry-form');
-const staff = byId('participants');
+let readParticipants;
 let account;
 let indicators = [];
 let activities = [];
@@ -43,6 +43,58 @@ function options(select, choices, blank) {
   select.replaceChildren();
   if (blank !== undefined) select.add(new Option(blank, ''));
   choices.forEach(([value, label]) => select.add(new Option(label, value)));
+}
+
+function checklist(title, items, selected = [], searchable = false) {
+  const group = element('fieldset');
+  group.append(element('legend', title));
+  const grid = element('div');
+  grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:.4rem';
+  const boxes = items.map(([value, name]) => {
+    const box = element('input');
+    box.type = 'checkbox';
+    box.value = String(value);
+    box.defaultChecked = box.checked = selected.includes(value);
+    box.style.cssText = 'width:1.2rem;height:1.2rem;flex:none;accent-color:#12634b;cursor:pointer';
+    const row = element('label');
+    row.style.cssText = 'display:flex;align-items:center;gap:.5rem;margin:0;padding:.6rem;border-radius:8px;background:#f1f8f5;cursor:pointer;overflow-wrap:anywhere';
+    row.append(box, name);
+    grid.append(row);
+    return box;
+  });
+  const values = () => boxes.filter(box => box.checked).map(box => box.value);
+  if (searchable) {
+    grid.style.maxHeight = '16rem';
+    grid.style.overflowY = 'auto';
+    const search = element('input');
+    search.type = 'search';
+    search.placeholder = 'بحث باسم المعلمة';
+    search.setAttribute('aria-label', search.placeholder);
+    search.onkeydown = event => { if (event.key === 'Enter') event.preventDefault(); };
+    const count = element('div');
+    const normalize = text => text.trim().toLowerCase().replace(/[أإآ]/g, 'ا');
+    const filter = () => {
+      const query = normalize(search.value);
+      for (const row of grid.children) row.hidden = !normalize(row.textContent).includes(query);
+      grid.scrollTop = 0;
+    };
+    const update = () => { count.textContent = 'عدد المعلمات المحددات: ' + values().length; };
+    search.oninput = filter;
+    grid.onchange = update;
+    update();
+    group.append(search, count);
+  }
+  group.append(grid);
+  return {group, values};
+}
+
+function setupParticipants() {
+  const field = byId('participants-field');
+  const picker = checklist('المعلمات المشاركات', account.staff.map(person => [person.id, person.name]), [], true);
+  picker.group.id = field.id;
+  picker.group.hidden = field.hidden;
+  field.replaceWith(picker.group);
+  readParticipants = picker.values;
 }
 
 function label(text, input) {
@@ -163,13 +215,10 @@ function makeMeasurement(container, indicator, existing, mode) {
     container.oninput = null;
   }
   if (indicator.sdg_enabled) {
-    const select = element('select');
-    select.multiple = true;
-    select.size = 5;
-    options(select, goals.map((name, i) => [i + 1, (i + 1) + ' — ' + name]));
-    for (const option of select.options) option.selected = (existing?.sdgs || []).includes(Number(option.value));
-    container.append(label('أهداف التنمية المستدامة المرتبطة بالنشاط', select));
-    readers.sdgs = () => [...select.selectedOptions].map(option => Number(option.value));
+    const picker = checklist('أهداف التنمية المستدامة المرتبطة بالنشاط (يمكن اختيار أكثر من هدف)',
+      goals.map((name, i) => [i + 1, (i + 1) + ' — ' + name]), existing?.sdgs || []);
+    container.append(picker.group);
+    readers.sdgs = () => picker.values().map(Number);
   }
   return () => Object.fromEntries(Object.entries(readers).map(([key, read]) => [key, read()]));
 }
@@ -407,7 +456,7 @@ async function saveRecord(event) {
       payload.event_date = mode === 'activity' ? byId('event-date').value : null;
       payload.description = mode === 'activity' ? byId('description').value.trim() : null;
       payload.audience = !byId('audience-field').hidden && mode === 'activity' ? byId('audience').value.trim() : null;
-      payload.participants = [...staff.selectedOptions].map(option => option.value);
+      payload.participants = readParticipants();
       const candidates = activities.filter(item => item.kind === mode &&
         links.some(link => link.activity_id === item.id && selections.some(selection => selection.code === link.indicator_code)));
       let potential;
@@ -458,6 +507,7 @@ async function saveRecord(event) {
     delete form.dataset.independent;
     byId('duplicate').replaceChildren();
     form.reset();
+    setupParticipants();
     byId('selections').replaceChildren();
     addSelection();
     await modeChanged();
@@ -514,19 +564,16 @@ function editActivity(card, record) {
       editor.append(label(name, input));
     }
   }
-  const people = element('select');
-  people.multiple = true;
-  options(people, account.staff.map(person => [person.id, person.name]));
-  for (const option of people.options) option.selected = record.participants.includes(option.value);
+  const people = checklist('المعلمات المشاركات', account.staff.map(person => [person.id, person.name]), record.participants, true);
   const save = element('button', 'حفظ التعديلات');
   save.type = 'submit';
-  editor.append(label('المعلمات المشاركات', people), save);
+  editor.append(people.group, save);
   editor.onsubmit = action(async event => {
     event.preventDefault();
     save.disabled = true;
     try {
       const payload = Object.fromEntries([...fields].map(([key, input]) => [key, input.value.trim()]));
-      payload.participants = [...people.selectedOptions].map(option => option.value);
+      payload.participants = people.values();
       check(await client.rpc('green_edit_activity', {record_id:record.id,payload}));
       await setView(view);
     } finally {
@@ -638,7 +685,7 @@ await action(async () => {
   indicators = await list(() => client.from('green_indicators').select('*').order('code'));
   await refreshData();
   byId('identity').textContent = [account.name, account.department].filter(Boolean).join(' · ');
-  options(staff, account.staff.map(person => [person.id, person.name]));
+  setupParticipants();
   byId('add-indicator').onclick = addSelection;
   byId('mode').onchange = action(modeChanged);
   form.onsubmit = action(saveRecord);
